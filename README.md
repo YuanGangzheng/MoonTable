@@ -1,5 +1,7 @@
 # 月下狼局 · MoonTable
 
+**[下载安卓版 APK（v1.0.0）](https://github.com/YuanGangzheng/MoonTable/releases/download/v1.0.0/MoonTable-1.0.0.apk)** · **[Releases · 查看所有版本](https://github.com/YuanGangzheng/MoonTable/releases)**
+
 一款适合 **6–12 人面对面玩狼人杀** 的 Android 电子主持。房主也可以参局，手机负责发牌、播报、计时和结算。全桌连接同一 Wi-Fi 或手机热点即可开局，无需注册或连接互联网。
 
 ## 怎么玩
