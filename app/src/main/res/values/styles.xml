@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">月下狼局</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#100F19</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#DBB9F6</item>
+    </style>
+</resources>
