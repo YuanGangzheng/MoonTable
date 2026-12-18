@@ -178,7 +178,7 @@ private fun Home(model: RoomModel) = Flow {
     }
     model.warning?.let { Detail(it, rose) }
     HorizontalDivider(color = Color.White.copy(alpha = .12f))
-    Detail("6–12 人 · 白狼王守卫局\n连接同一 Wi-Fi 或手机热点，无需互联网。")
+    Detail("6–12 人 · 多种经典角色板子\n连接同一 Wi-Fi 或手机热点，无需互联网。")
 }
 
 @Composable
@@ -264,9 +264,22 @@ private fun Create(model: RoomModel, validation: Boolean = false) {
             CardBox {
                 Eyebrow("角色配置  /  ${counts.sum()} 人")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("白狼王守卫局", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    TextButton({ counts = ArrayList(Role.entries.map { r -> RoomConfig.standardRoles.count { it == r } }) }) { Text("恢复 12 人") }
+                    Text("预设板子", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Text("${counts.sum()} 人 · 可继续微调")
                 }
+                RoomConfig.boards.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { board ->
+                            FilterChip(counts.sum() == board.roles.size && Role.entries.all { r -> counts[r.ordinal] == board.roles.count { it == r } },
+                                {
+                                    counts = ArrayList(Role.entries.map { r -> board.roles.count { it == r } })
+                                    mode = board.winMode
+                                    sheriff = board.sheriff
+                                }, { Text(board.name) })
+                        }
+                    }
+                }
+                Detail("任选一套后可调整角色数量。包含狼美人、白痴和熊等经典玩法。")
                 Role.entries.forEach { role ->
                     val i = role.ordinal
                     val max = if (role == Role.VILLAGER || role == Role.WOLF) 10 else 1

@@ -128,7 +128,8 @@ private fun SeatLine(s: SeatView, v: PlayerView, role: SecretSeat? = null) {
             contentAlignment = Alignment.Center) { Text(s.number.toString(), color = if (s.alive) lilac else dim, fontSize = 13.sp) }
         Text(s.name + if (s.number == v.me) " · 你" else "", Modifier.weight(1f), fontSize = 14.sp)
         if (v.sheriff == s.number) Text("警长", color = lilac, fontSize = 12.sp)
-        if (role != null) Text(role.role.title, color = if (role.role.wolf) rose else green, fontSize = 12.sp)
+        val shownRole = role?.role ?: s.publicRole
+        if (shownRole != null) Text(shownRole.title, color = if (shownRole.wolf) rose else green, fontSize = 12.sp)
         Text(when {
             role?.alive == false || !s.alive -> "出局"
             !s.online -> "离线"

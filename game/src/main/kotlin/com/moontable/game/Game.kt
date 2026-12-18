@@ -11,9 +11,10 @@ class Game(
     init { require(config.error() == null) { config.error().orEmpty() } }
 
     private data class Seat(val n: Int, var name: String, var avatar: String, var online: Boolean = true,
-        var role: Role = Role.VILLAGER, var alive: Boolean = true, var deadPublic: Boolean = false)
-    private enum class Cause { KNIFE, POISON, EXILE, SHOT, EXPLOSION }
-    private enum class EyeGate { NIGHT, GUARD, WOLF, WITCH, SEER }
+        var role: Role = Role.VILLAGER, var alive: Boolean = true, var deadPublic: Boolean = false,
+        var idiotRevealed: Boolean = false)
+    private enum class Cause { KNIFE, POISON, EXILE, SHOT, EXPLOSION, HEARTBREAK }
+    private enum class EyeGate { NIGHT, GUARD, WOLF, BEAUTY, WITCH, SEER }
     private val seats = linkedMapOf<Int, Seat>()
     private val public = mutableListOf<String>()
     private val secret = mutableListOf<String>()
@@ -41,6 +42,7 @@ class Game(
     private var guard: Int? = null
     private var previousGuard: Int? = null
     private var knife: Int? = null
+    private var charmed: Int? = null
     private var randomKnife = false
     private var save = false
     private var poison: Int? = null
@@ -93,6 +95,8 @@ class Game(
     }
 
     private fun alive() = seats.values.filter { it.alive }.map { it.n }.sorted()
+    private fun voters() = alive().filterNot { seats.getValue(it).idiotRevealed }
+    private fun exileCandidates() = alive().filterNot { seats.getValue(it).idiotRevealed }
     private fun wolves() = alive().filter { seats.getValue(it).role.wolf }
     private fun wolfTargets() = alive().filterNot { seats.getValue(it).role.wolf }
     private fun actor(role: Role) = seats.values.firstOrNull { it.alive && it.role == role }?.n
@@ -160,7 +164,10 @@ class Game(
                 go(Stage.WOLF_READY, config.times.ready, listOf("wolf_open"))
                 remindAt = startedAt + 10_000L
             }
-            EyeGate.WOLF -> go(Stage.WITCH, config.times.skill, listOf("witch_open"))
+            EyeGate.WOLF -> if (actor(Role.WOLF_BEAUTY) == null)
+                go(Stage.WITCH, config.times.skill, listOf("witch_open"))
+            else go(Stage.WOLF_BEAUTY, config.times.skill, listOf("beauty_open"))
+            EyeGate.BEAUTY -> go(Stage.WITCH, config.times.skill, listOf("witch_open"))
             EyeGate.WITCH -> go(Stage.SEER, config.times.skill, listOf("seer_open"))
             EyeGate.SEER -> nightEnd()
         }
@@ -191,11 +198,33 @@ class Game(
         startEyeClose(EyeGate.WOLF, wolves(), listOf("wolf_close"))
     }
 
+    private fun charm(target: Int, automatic: Boolean) {
+        charmed = target
+        secret += "第${round}夜 · 狼美人${if (automatic) "超时随机" else "魅惑"}${target}号"
+        actor(Role.WOLF_BEAUTY)?.let { startEyeClose(EyeGate.BEAUTY, listOf(it), listOf("beauty_close")) }
+            ?: go(Stage.WITCH, config.times.skill, listOf("witch_open"))
+    }
+
     private fun eliminate(n: Int?, cause: Cause) {
         val s = seats[n] ?: return
         if (s.alive) {
             s.alive = false
             pending[s.n] = cause
+            if (s.role == Role.WOLF_BEAUTY) {
+                val lover = charmed
+                charmed = null
+                if (lover != s.n) eliminate(lover, Cause.HEARTBREAK)
+            }
+        }
+    }
+
+    private fun bearGrowls(): Boolean {
+        val living = alive()
+        return living.any { bear ->
+            seats.getValue(bear).role == Role.BEAR &&
+                listOf(living.filter { it < bear }.lastOrNull() ?: living.lastOrNull(),
+                    living.firstOrNull { it > bear } ?: living.firstOrNull())
+                    .filterNotNull().any { seats.getValue(it).role.wolf }
         }
     }
 
@@ -227,7 +256,7 @@ class Game(
             seats.getValue(n).deadPublic = true
             secret += "${n}号出局 · ${when(reason) {
                 Cause.KNIFE -> "夜袭"; Cause.POISON -> "中毒"; Cause.EXILE -> "放逐"
-                Cause.SHOT -> "猎人开枪"; Cause.EXPLOSION -> "白狼王自爆结算"
+                Cause.SHOT -> "猎人开枪"; Cause.EXPLOSION -> "白狼王自爆结算"; Cause.HEARTBREAK -> "狼美人殉情"
             }}"
         }
         if (sheriff in pending.keys) {
@@ -244,11 +273,14 @@ class Game(
             else -> null
         }
         val prefix = if (dawn) "第${round}天" else "白天"
-        val text = if (dead.isEmpty()) {
+        val result = if (dead.isEmpty()) {
             if (dawn) "昨夜是平安夜。" else "无人出局。"
         } else "${persons(dead)}出局。"
+        val bear = dawn && bearGrowls()
+        val text = result + if (bear) " 熊发出咆哮，身旁有狼人。" else ""
         public += "$prefix · $text"
         val clips = (if (dawn) listOf("dawn") else emptyList()) +
+            (if (bear) listOf("bear_growl") else emptyList()) +
             (if (dead.isEmpty()) listOf(if (dawn) "peace" else "no_exile")
              else listOf("out_open") + dead.map { "seat_$it" } + "out_end")
         go(if (dawn) Stage.DAWN else Stage.DAY_RESULT, clips = clips, text = text)
@@ -280,7 +312,7 @@ class Game(
                 Stage.CAMPAIGN -> startSheriffVote(false)
                 Stage.SHERIFF_PK -> startSheriffVote(true)
                 Stage.EXILE_PK -> startExileVote(true)
-                else -> { candidates = alive(); dayElectors = alive().toSet(); startExileVote(false) }
+                else -> { candidates = exileCandidates(); dayElectors = voters().toSet(); startExileVote(false) }
             }
             return
         }
@@ -309,7 +341,7 @@ class Game(
 
     private fun startExileVote(runoff: Boolean) {
         votes.clear()
-        if (runoff) dayElectors = alive().toSet() - candidates.toSet()
+        if (runoff) dayElectors = voters().toSet() - candidates.toSet()
         go(if (runoff) Stage.RUNOFF else Stage.VOTE, if (runoff) config.times.runoffVote else config.times.vote,
             listOf(if (runoff) "exile_runoff" else "exile_vote"))
     }
@@ -418,6 +450,11 @@ class Game(
             Stage.WOLF_READY -> wolfDiscuss()
             Stage.WOLF_DISCUSS -> wolfVote()
             Stage.WOLF_VOTE -> resolveKnife()
+            Stage.WOLF_BEAUTY -> {
+                val beauty = actor(Role.WOLF_BEAUTY)
+                if (beauty == null) go(Stage.WITCH, config.times.skill, listOf("witch_open"))
+                else charm((alive() - beauty).randomOrNull(random) ?: beauty, true)
+            }
             Stage.WITCH -> {
                 if (actor(Role.WITCH) != null) secret += "第${round}夜 女巫 · 解药 ${if (save) "已使用" else "未使用"} · 毒药 ${poison ?: "无"}"
                 if (actor(Role.WITCH) != null && !save && poison == null && witchPassedRound != round) witchPassedRound = round
@@ -439,7 +476,7 @@ class Game(
             Stage.SIGN -> {
                 candidates = signups.filterValues { it }.keys.sorted()
                 secret += "警长报名 · ${persons(candidates).ifBlank { "无人" }}"
-                campaignElectors = alive().toSet() - candidates.toSet()
+                campaignElectors = voters().toSet() - candidates.toSet()
                 when (candidates.size) {
                     0 -> sheriffResult(null)
                     1 -> sheriffResult(candidates.single())
@@ -466,7 +503,11 @@ class Game(
                     candidates = top
                     speak(Stage.EXILE_PK, top)
                 } else {
-                    eliminate(top.singleOrNull(), Cause.EXILE)
+                    val exile = top.singleOrNull()
+                    if (exile != null && seats.getValue(exile).role == Role.IDIOT && !seats.getValue(exile).idiotRevealed) {
+                        seats.getValue(exile).idiotRevealed = true
+                        public += "${exile}号白痴翻牌，免于本次放逐；之后失去投票权。"
+                    } else eliminate(exile, Cause.EXILE)
                     if (pending.isEmpty()) { dawn = false; announcedSheriff = sheriff; finishDeaths() } else reactions(false)
                 }
             }
@@ -500,6 +541,11 @@ class Game(
                 startEyeClose(EyeGate.GUARD, listOf(n), listOf("guard_close"))
             }
             Op.ARROW -> { if (target == 0) arrows.remove(n) else arrows[n] = target }
+            Op.CHARM -> charm(target, false)
+            Op.BEAUTY_PASS -> {
+                secret += "第${round}夜 · 狼美人放弃魅惑"
+                startEyeClose(EyeGate.BEAUTY, listOf(n), listOf("beauty_close"))
+            }
             Op.WOLF_VOTE, Op.SHERIFF_VOTE, Op.EXILE_VOTE -> votes[n] = target
             Op.SAVE -> {
                 save = true
@@ -569,6 +615,10 @@ class Game(
                 if (n !in ready) on(Op.DISCUSSED,"结束商议，等待同伴")
             }
             Stage.WOLF_VOTE -> if (seat.alive && role.wolf && n !in votes) targets(Op.WOLF_VOTE,"锁定狼刀票",wolfTargets())
+            Stage.WOLF_BEAUTY -> if (seat.alive && role == Role.WOLF_BEAUTY) {
+                targets(Op.CHARM,"魅惑",alive().filter { it != n })
+                on(Op.BEAUTY_PASS,"本夜不魅惑")
+            }
             Stage.WITCH -> if (seat.alive && role == Role.WITCH && !save && poison == null && witchPassedRound != round) {
                 if (healLeft && knife != null && (knife != n || round == 1)) on(Op.SAVE,"使用解药")
                 if (poisonLeft) targets(Op.POISON,"使用毒药",others)
@@ -585,14 +635,14 @@ class Game(
                     on(Op.DESTROY,"撕毁警徽")
                 }
             }
-            Stage.SIGN -> if (seat.alive && n !in signups) { on(Op.SIGN,"竞选警长"); on(Op.DECLINE,"不参选") }
-            Stage.SHERIFF_VOTE, Stage.SHERIFF_RUNOFF -> if (n in campaignElectors && n !in votes)
+            Stage.SIGN -> if (seat.alive && !seat.idiotRevealed && n !in signups) { on(Op.SIGN,"竞选警长"); on(Op.DECLINE,"不参选") }
+            Stage.SHERIFF_VOTE, Stage.SHERIFF_RUNOFF -> if (n in campaignElectors && n !in votes && !seat.idiotRevealed)
                 targets(Op.SHERIFF_VOTE,"投票选警长", listOf(0) + candidates)
             Stage.ORDER -> if (n == sheriff) targets(Op.ORDER,"决定发言顺序",listOf(1,2))
             Stage.CAMPAIGN, Stage.SHERIFF_PK, Stage.SPEECH, Stage.EXILE_PK -> {
                 if (n == speech.getOrNull(speechIndex)) on(Op.DONE_SPEAK,"结束发言")
             }
-            Stage.VOTE, Stage.RUNOFF -> if (n in dayElectors && n !in votes)
+            Stage.VOTE, Stage.RUNOFF -> if (n in dayElectors && n !in votes && !seat.idiotRevealed)
                 targets(Op.EXILE_VOTE,"投票放逐",listOf(0) + candidates.filter { it != n })
             else -> Unit
         }
@@ -624,7 +674,9 @@ class Game(
         val publicSheriff = if (phase == Stage.REACTION) announcedSheriff else sheriff
         return PlayerView(n, n == 1, phase, turn, round, if (phase in listOf(Stage.LOBBY,Stage.FINISHED)) 0 else (actionDeadline-now()).coerceAtLeast(0),
             (startedAt-now()).coerceAtLeast(0), config.roles.size, config.winMode, config.sheriff,
-            config.roles.sortedBy { it.ordinal }, seats.values.sortedBy { it.n }.map { SeatView(it.n,it.name,it.avatar,!it.deadPublic,it.online) },
+            config.roles.sortedBy { it.ordinal }, seats.values.sortedBy { it.n }.map {
+                SeatView(it.n,it.name,it.avatar,!it.deadPublic,it.online,it.role.takeIf { roleSeat -> it.deadPublic || it.idiotRevealed })
+            },
             s.role.takeIf { assigned }, s.deadPublic, options(n),
             if (isWolf && (round > 1 || phase >= Stage.WOLF_READY)) seats.values.filter { it.role.wolf }.map { it.n }.sorted() else emptyList(),
             if ((isWolf && wolfPhase) || full) arrows.map { Arrow(it.key,it.value) } else emptyList(),
@@ -647,7 +699,7 @@ class Game(
         Stage.REACTION -> pending.map { (n,reason) ->
             val label = when (reason) {
                 Cause.KNIFE -> "夜袭"; Cause.POISON -> "中毒"; Cause.EXILE -> "放逐"
-                Cause.SHOT -> "猎人开枪"; Cause.EXPLOSION -> "白狼王自爆"
+                Cause.SHOT -> "猎人开枪"; Cause.EXPLOSION -> "白狼王自爆"; Cause.HEARTBREAK -> "狼美人殉情"
             }
             "${n}号待结算 · $label"
         }

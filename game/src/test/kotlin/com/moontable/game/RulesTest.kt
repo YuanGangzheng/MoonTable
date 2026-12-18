@@ -1,4 +1,4 @@
-﻿package com.moontable.game
+package com.moontable.game
 
 import kotlin.random.Random
 import kotlin.test.*
@@ -36,16 +36,105 @@ private class Table(
         until(Stage.WOLF_VOTE)
         pack.forEach { move(it,Op.WOLF_VOTE,n) }
         pack.forEach { if (view(it).options.any { option -> option.op == Op.CLOSE_EYES }) move(it,Op.CLOSE_EYES) }
+        until(Stage.WITCH)
     }
     fun exile(n:Int) {
         until(Stage.VOTE)
         alive.filterNot { it == n }.forEach { move(it,Op.EXILE_VOTE,n) }
         expire()
+        until(Stage.DAY_RESULT)
     }
     init { move(1,Op.START) }
 }
 
 class RulesTest {
+    @Test fun classicBoardsAreValidAndFitTheirSeatCounts() {
+        assertTrue(RoomConfig.boards.isNotEmpty())
+        RoomConfig.boards.forEach { board ->
+            assertTrue(board.roles.size in 6..12)
+            assertNull(RoomConfig(board.roles, board.winMode, board.sheriff).error(), board.name)
+        }
+        assertTrue(RoomConfig.boards.any { it.roles.contains(Role.WOLF_BEAUTY) })
+        assertTrue(RoomConfig.boards.any { it.roles.containsAll(listOf(Role.IDIOT, Role.BEAR)) })
+    }
+
+    @Test fun wolfBeautyCharmFollowsHerDeath() = with(Table(
+        listOf(Role.WOLF_BEAUTY, Role.WOLF, Role.SEER, Role.IDIOT, Role.BEAR) + List(2) { Role.VILLAGER }
+    )) {
+        val beauty = seat(Role.WOLF_BEAUTY)
+        val target = seat(Role.SEER)
+        until(Stage.WOLF_VOTE)
+        pack.forEach { move(it, Op.WOLF_VOTE, seat(Role.VILLAGER)) }
+        pack.forEach { if (view(it).options.any { option -> option.op == Op.CLOSE_EYES }) move(it, Op.CLOSE_EYES) }
+        until(Stage.WOLF_BEAUTY)
+        move(beauty, Op.CHARM, target)
+        if (view(beauty).options.any { it.op == Op.CLOSE_EYES }) move(beauty, Op.CLOSE_EYES)
+        exile(beauty)
+        assertFalse(beauty in alive)
+        assertFalse(target in alive)
+        assertTrue(view(beauty).secretLog.any { "魅惑" in it && "${target}号" in it })
+    }
+
+    @Test fun wolfBeautyCanCharmAgainOnLaterNights() = with(Table(
+        listOf(Role.WOLF_BEAUTY, Role.WOLF, Role.SEER, Role.IDIOT, Role.BEAR) + List(2) { Role.VILLAGER }
+    )) {
+        val beauty = seat(Role.WOLF_BEAUTY)
+        val target = seat(Role.SEER)
+        until(Stage.WOLF_BEAUTY)
+        move(beauty, Op.CHARM, target)
+        knife(seat(Role.VILLAGER))
+        until(Stage.DAWN)
+        expire()
+        until(Stage.GUARD)
+        until(Stage.WOLF_BEAUTY)
+        assertTrue(view(beauty).options.any { it.op == Op.CHARM }, "stage=$phase role=${view(beauty).role} alive=${alive} options=${view(beauty).options}")
+    }
+
+    @Test fun idiotRevealAndVoteLossAreSharedToEveryone() = with(Table(
+        listOf(Role.WOLF, Role.SEER, Role.IDIOT, Role.BEAR, Role.VILLAGER, Role.VILLAGER)
+    )) {
+        val idiot = seat(Role.IDIOT)
+        until(Stage.VOTE)
+        (alive - idiot).forEach { move(it, Op.EXILE_VOTE, idiot) }
+        expire()
+        assertEquals(Role.IDIOT, view(idiot).seats.first { it.number == idiot }.publicRole)
+        assertTrue(view().publicLog.any { "白痴" in it && "翻牌" in it })
+        until(Stage.DAY_RESULT)
+        until(Stage.NIGHT)
+        until(Stage.GUARD)
+        knife(seat(Role.VILLAGER))
+        until(Stage.DAWN)
+        expire()
+        until(Stage.VOTE)
+        assertFalse(view(idiot).options.any { it.op == Op.EXILE_VOTE })
+    }
+
+    @Test fun idiotSurvivesFirstExileAndLosesVote() = with(Table(
+        listOf(Role.WOLF, Role.SEER, Role.IDIOT, Role.BEAR, Role.VILLAGER, Role.VILLAGER)
+    )) {
+        val idiot = seat(Role.IDIOT)
+        until(Stage.VOTE)
+        (alive - idiot).forEach { move(it, Op.EXILE_VOTE, idiot) }
+        expire()
+        assertTrue(idiot in alive)
+        assertTrue(view(idiot).publicLog.any { "白痴" in it && "翻牌" in it })
+        assertEquals(Role.IDIOT, view(idiot).seats.first { it.number == idiot }.publicRole)
+        until(Stage.VOTE)
+        assertFalse(view(idiot).options.any { it.op == Op.EXILE_VOTE })
+    }
+
+    @Test fun bearRoarsWhenADeadSeatLeavesAWolfBesideIt() = with(Table(
+        listOf(Role.WOLF, Role.VILLAGER, Role.BEAR, Role.SEER, Role.WITCH, Role.VILLAGER)
+    )) {
+        val wolf = seat(Role.WOLF)
+        val target = ids[1]
+        until(Stage.WOLF_VOTE)
+        move(wolf, Op.WOLF_VOTE, target)
+        until(Stage.DAWN)
+        assertTrue(view().cue!!.clips.contains("bear_growl"))
+        assertTrue(view().publicLog.any { "熊发出咆哮" in it })
+    }
+
     @Test fun configAndSeatLimit() {
         assertNull(RoomConfig(base).error())
         assertNotNull(RoomConfig(base.drop(1)).error())
@@ -94,7 +183,9 @@ class RulesTest {
         expire()
         elapse(view().startsInMs)
         pack.forEach { if (view(it).options.any { option -> option.op == Op.CLOSE_EYES }) move(it,Op.CLOSE_EYES) }
+        until(Stage.WITCH)
         assertTrue(view(two).info.orEmpty().contains("${outsider}号"), "phase=$phase turn=${view().turn} two=${view(two).info} one=${view(one).info} options=${view(two).options}")
+        until(Stage.WITCH)
         assertNull(view(outsider).info)
         assertEquals(1,ids.map { view(it).cue }.distinct().size)
     }
